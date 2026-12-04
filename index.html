@@ -29,6 +29,9 @@
   li.out { opacity: 0; transform: translateX(30px); }
   .check { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--muted); background: none; cursor: pointer; display: grid; place-items: center; color: transparent; font-size: 16px; font-weight: 800; }
   li.out .check { background: var(--done); border-color: var(--done); color: #06281b; }
+  li { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  li.dragging { position: relative; z-index: 2; transition: none; box-shadow: 0 12px 30px rgba(0,0,0,.35); }
+  .handle { flex: none; color: var(--muted); font-size: 20px; letter-spacing: -3px; padding: 6px 2px 6px 12px; cursor: grab; touch-action: none; }
   .text { flex: 1; }
   .empty { text-align: center; color: var(--muted); padding: 50px 0; }
   .empty b { display: block; font-size: 40px; color: var(--done); }
@@ -62,7 +65,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 function render() {
   $('count').textContent = todos.length ? `${todos.length} offen` : '';
   $('list').innerHTML = todos.length
-    ? todos.map(t => `<li data-id="${t.id}"><button class="check" aria-label="Erledigt">✓</button><span class="text">${esc(t.text)}</span></li>`).join('')
+    ? todos.map(t => `<li data-id="${t.id}"><button class="check" aria-label="Erledigt">✓</button><span class="text">${esc(t.text)}</span><span class="handle" aria-label="Verschieben">⋮⋮</span></li>`).join('')
     : '<div class="empty"><b>✓</b>Alles erledigt.</div>';
 }
 
@@ -83,7 +86,7 @@ $('form').addEventListener('submit', e => {
 
 $('list').addEventListener('click', e => {
   const li = e.target.closest('li');
-  if (!li || li.classList.contains('out')) return;
+  if (!li || li.classList.contains('out') || e.target.closest('.handle')) return;
   const i = todos.findIndex(t => t.id === li.dataset.id);
   if (i < 0) return;
   li.classList.add('out');
@@ -93,6 +96,40 @@ $('list').addEventListener('click', e => {
   setTimeout(render, 250);
   toast(`„${undo.todo.text}“ erledigt`);
 });
+
+// Verschieben: am Griff festhalten und ziehen
+let drag = null;
+$('list').addEventListener('pointerdown', e => {
+  const h = e.target.closest('.handle');
+  if (!h) return;
+  e.preventDefault();
+  const li = h.closest('li');
+  h.setPointerCapture(e.pointerId);
+  drag = { li, startY: e.clientY };
+  li.classList.add('dragging');
+});
+$('list').addEventListener('pointermove', e => {
+  if (!drag) return;
+  const { li } = drag;
+  let dy = e.clientY - drag.startY;
+  const prev = li.previousElementSibling, next = li.nextElementSibling;
+  const before = li.offsetTop;
+  if (next && dy > next.offsetHeight / 2) li.parentNode.insertBefore(next, li);
+  else if (prev && dy < -prev.offsetHeight / 2) li.parentNode.insertBefore(li, prev);
+  drag.startY += li.offsetTop - before;
+  dy = e.clientY - drag.startY;
+  li.style.transform = `translateY(${dy}px)`;
+});
+function endDrag() {
+  if (!drag) return;
+  drag.li.classList.remove('dragging');
+  drag.li.style.transform = '';
+  const order = [...$('list').children].map(x => x.dataset.id);
+  todos.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  drag = null; save(); render();
+}
+$('list').addEventListener('pointerup', endDrag);
+$('list').addEventListener('pointercancel', endDrag);
 
 $('toastbox').addEventListener('click', e => {
   if (e.target.id !== 'undo' || !undo) return;
